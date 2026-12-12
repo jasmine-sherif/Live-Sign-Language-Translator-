@@ -1,8 +1,13 @@
-# Data and models (never committed)
+# Data (never committed)
 data/*
 !data/.gitkeep
+# Build output of notebooks/02_preprocessing.ipynb (also covered by data/* above)
+data/processed/
+
+# Models: only the final model in models/final/ is committed; everything else is ignored
 models/*
 !models/.gitkeep
+!models/final/
 
 # Credentials (never committed)
 .env

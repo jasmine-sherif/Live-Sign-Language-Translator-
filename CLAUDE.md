@@ -12,13 +12,15 @@
   (`landmarks.parquet`, `train.csv`, `sign_to_prediction_index_map.json`).
   `scripts/download_data.py` (full 40 GB into `data/asl-signs/`) is the fallback.
 - **Hardware:** laptop with 8 GB RAM. Keep things lightweight.
-- **Design details** (frame count, features, normalization, thresholds) are NOT
-  decided yet. They will be decided after exploring the data together. Don't
-  assume them; record them under "Decisions" once agreed.
+- **Design details** are decided by the user after exploring the data together
+  (`notebooks/01_exploration.ipynb`) and recorded under "Decisions". Don't assume
+  anything that isn't recorded there.
 
 ## Rules
 
-1. Never commit `data/`, model files, or any credentials.
+1. Never commit `data/`, model files, or any credentials. **One exception:** the final
+   model in `models/final/` (model file + label map) is committed, so the webcam app runs
+   without the dataset. Checkpoints and experiments stay in `models/` (ignored).
 2. Never make git commits. The user commits.
 3. Any train/val/test split must be by signer (`participant_id`), never random.
 4. Preprocessing must live in ONE shared function, used by both training and
@@ -35,16 +37,23 @@
 ├── requirements.txt
 ├── .env.example            # template; real token goes in .env (git-ignored)
 ├── .gitignore
-├── data/                   # git-ignored; dataset lives in data/asl-signs-hands/
-├── models/                 # git-ignored; trained model files
-├── notebooks/              # data exploration
+├── data/                   # git-ignored
+│   ├── asl-signs-hands/    #   raw: landmarks.parquet, train.csv, label map
+│   └── processed/          #   built: X.npy, y.npy, meta.csv
+├── models/                 # git-ignored (checkpoints, experiments) ...
+│   └── final/              #   ... except this: the committed final model + label map
+├── notebooks/
+│   ├── 01_exploration.ipynb
+│   ├── 02_preprocessing.ipynb         # builds data/processed/
+│   └── 02_preprocessing_checks.ipynb  # part 1: checks preprocess_clip; part 2: checks the built files
 ├── scripts/
 │   ├── extract_hands.py    # runs ON KAGGLE: hands + pose subset of asl-signs
 │   └── download_data.py    # fallback: full 40 GB download + unzip
 ├── src/
 │   └── sign_translator/
 │       ├── __init__.py
-│       └── config.py       # paths and constants (to be filled in)
+│       ├── config.py       # paths and constants
+│       └── preprocessing.py  # preprocess_clip(): THE shared per-clip function
 └── tests/
 ```
 
@@ -55,3 +64,49 @@
 - **2026-12-11 — Landmarks kept:** `left_hand`, `right_hand` and `pose`. The 468
   face landmarks are dropped. All frames and raw x/y/z (including NaNs) are kept
   as-is; this is a subset, not preprocessing.
+- **2026-12-12 — Model input** (`src/sign_translator/config.py`): `FRAMES = 32`,
+  `N_FEATURES = 84` (2 hands x 21 points x (x, y); z not used), `DATASET_FPS = 20`
+  (dataset recorded at ~20 fps; the live app must match), `LEFT_HANDED = False`
+  (live app setting).
+- **2026-12-12 — Shared function:** `preprocess_clip(clip, mirror=...)` in
+  `src/sign_translator/preprocessing.py` takes one clip's raw rows (hands + pose 11/12)
+  and returns float32 `(FRAMES, 84)`. Used by both the build script and the live app;
+  no dataset-wide stats, no signer IDs. Steps, in order:
+  1. x and y only; z dropped.
+  2. Real frame numbers, sorted; missing frame numbers (gaps) inserted and filled by
+     linear interpolation.
+  3. Per hand, undetected (NaN) frames filled by linear interpolation over time; at the
+     start/end, copy the nearest detected frame; a hand never detected in the clip -> all zeros.
+  4. `mirror=True`: x -> 1 - x for every point (shoulders too) and swap left/right hand
+     slots, so the dominant hand is always in the right-hand slots.
+  5. Normalize: subtract the shoulder midpoint (pose 11 + 12), divide by the shoulder
+     width, using the clip's median shoulder positions (NaN ignored). Never-detected
+     hands stay exactly 0. If the shoulders are unusable (never detected, or width
+     < `MIN_SHOULDER_WIDTH`), the function raises `ValueError`.
+  6. Resample to `FRAMES` frames: `np.linspace` from first to last frame, rounded.
+  7. Output per frame: right hand 21 x (x, y), then left hand 21 x (x, y). No NaN.
+  Pose points are only used for normalization, never output.
+- **2026-12-12 — Dataset build** (`notebooks/02_preprocessing.ipynb` -> `data/processed/`;
+  no separate build script or test files. Checks live in
+  `notebooks/02_preprocessing_checks.ipynb`: part 1 checks `preprocess_clip` on made-up
+  clips and must pass before building; part 2 checks the built files):
+  - Left-handed signers: > 50% of their clips have more left-hand than right-hand
+    frames -> all their clips get `mirror=True`.
+  - Dropped: clips with no hand in any frame, and clips whose shoulders can't be used.
+  - The parquet is not sorted by `sequence_id` numerically (it follows `train.csv`'s
+    text order), but each clip's rows are in one block; it's streamed one row group at
+    a time with the last clip carried over, and the notebook stops if a clip shows up twice.
+  - Output: `X.npy` float32 (N, 32, 84) via a preallocated memmap, `y.npy` labels from
+    the json map, `meta.csv` (sequence_id, participant_id, sign, label, mirrored, split).
+- **2026-12-12 — Test split (by signer):** about 4 average-sized signers, together about
+  20% of clips, chosen with seed 42. Never in test: signers missing some signs (30680,
+  25571) and the 4 smallest signers (30680, 4718, 18796, 25571). Everyone else not
+  picked is train. No validation split yet: validation will be `StratifiedGroupKFold`
+  inside train.
+- **2026-12-12 — Shipping the model:** the final model is committed in `models/final/`
+  (the model file plus a copy of `sign_to_prediction_index_map.json`, which the app needs
+  to turn predictions into words), so someone can run the webcam app after cloning,
+  without the dataset or training. Keep one file with a fixed name and overwrite it when
+  the final model changes (every committed version stays in git history). Checkpoints and
+  experiments stay in `models/` and are ignored. Before publishing the repo, check the
+  `asl-signs` competition rules allow sharing a model trained on its data.

@@ -6,3 +6,4 @@ jupyter
 kaggle
 python-dotenv
 seaborn
+tqdm
