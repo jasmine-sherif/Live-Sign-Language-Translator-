@@ -45,7 +45,8 @@
 ├── notebooks/
 │   ├── 01_exploration.ipynb
 │   ├── 02_preprocessing.ipynb         # builds data/processed/
-│   └── 02_preprocessing_checks.ipynb  # part 1: checks preprocess_clip; part 2: checks the built files
+│   ├── 02_preprocessing_checks.ipynb  # part 1: checks preprocess_clip; part 2: checks the built files
+│   └── 03_training.ipynb              # trains the LSTM, saves models/final/
 ├── scripts/
 │   ├── extract_hands.py    # runs ON KAGGLE: hands + pose subset of asl-signs
 │   └── download_data.py    # fallback: full 40 GB download + unzip
@@ -53,7 +54,8 @@
 │   └── sign_translator/
 │       ├── __init__.py
 │       ├── config.py       # paths and constants
-│       └── preprocessing.py  # preprocess_clip(): THE shared per-clip function
+│       ├── preprocessing.py  # preprocess_clip(): THE shared per-clip function
+│       └── model.py          # SignLSTM + save_model/load_model (shared with the live app)
 └── tests/
 ```
 
@@ -110,3 +112,12 @@
   the final model changes (every committed version stays in git history). Checkpoints and
   experiments stay in `models/` and are ignored. Before publishing the repo, check the
   `asl-signs` competition rules allow sharing a model trained on its data.
+- **2026-12-12 — Training** (`notebooks/03_training.ipynb`, model in `src/sign_translator/model.py`
+  so the live app rebuilds the same model): PyTorch (CPU). `SignLSTM`: 2 LSTM layers x 128,
+  dropout 0.3, last frame's output -> linear layer -> 250 classes. Adam, lr 1e-3, batch 256.
+  No hyperparameter tuning for the first run (tuning is optional, after the result; see the README).
+  Validation: `StratifiedGroupKFold`, 3 folds inside train, grouped by signer; all 3 folds are
+  trained, up to 30 epochs each, early stopping after 5 epochs without a better validation
+  accuracy. The final model is then retrained on 100% of train for the folds' average best
+  epoch, evaluated once on the test signers, and saved with the label map to `models/final/`
+  (`model.pt`, `sign_to_prediction_index_map.json`). Fold models aren't saved.

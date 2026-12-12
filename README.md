@@ -107,7 +107,7 @@ kind of input from the webcam as it saw during training.
 | `src/sign_translator/preprocessing.py` | `preprocess_clip`: one clip in, one `(32, 84)` array out | see below |
 | `notebooks/02_preprocessing.ipynb` | Runs `preprocess_clip` on every clip, builds `data/processed/` | `X.npy` shape `(94477, 32, 84)` |
 | `notebooks/02_preprocessing_checks.ipynb` | Checks `preprocess_clip` before the build, and the built files after | "b) 3-frame dropout interpolated: OK" |
-| training (planned) | Trains the LSTM on `data/processed/` | experiments go to `models/` (ignored); the chosen one to `models/final/` (committed) |
+| `notebooks/03_training.ipynb` + `src/sign_translator/model.py` | Trains the LSTM on `data/processed/` (3 signer folds, then a final model on all of train, tested once) | the final model goes to `models/final/model.pt` (committed) |
 | live app (planned) | Webcam → `preprocess_clip` → model → subtitles | shows "drink" on screen |
 
 ### Example: what `preprocess_clip` does with one clip
@@ -154,6 +154,34 @@ What happens inside, in order:
      under 1 GB on disk; it never loads the whole 2.3 GB file into memory).
 3. Run **part 2** of `notebooks/02_preprocessing_checks.ipynb`: it checks the built files
    (shapes, labels per split, mirrored signers, x/y ranges, no NaN).
+
+## Training the model
+
+Run `notebooks/03_training.ipynb` top to bottom (roughly an hour at most on a laptop CPU).
+1. **3-fold CV inside train** (split by signer): shows how well the model does on signers it
+   has never seen, and how many epochs it needs (early stopping).
+2. **Retrain one final model on 100% of train** for that average number of epochs.
+3. **Test it once** on the test signers, and save it to `models/final/`.
+
+The first run uses standard settings, with **no hyperparameter tuning**: 2 LSTM layers × 128,
+dropout 0.3, Adam with learning rate 0.001, batch 256, up to 30 epochs with early stopping.
+Train this baseline first; tune only if its accuracy isn't good enough.
+
+### Optional: hyperparameter tuning (after the first result)
+
+Change **one** setting at a time, retrain, and compare the **mean validation accuracy over
+the 3 folds**:
+
+| Setting | Try | When it helps |
+|---|---|---|
+| `hidden` (model size) | 128 → 256 | the model seems too simple (train and validation accuracy both low) |
+| `dropout` | 0.3 → 0.5 | train accuracy is much higher than validation (the model memorizes) |
+| learning rate | 0.001 → 0.0003 | validation accuracy jumps around instead of rising smoothly |
+
+Pick settings using **validation accuracy only**. The test signers are only for the final
+number: if they're used to choose settings, the test score is no longer honest. Each try
+costs up to about 45 minutes, so keep it to a few. A small table comparing 2–3 settings is
+a nice extra for the report.
 
 ## Who decides what
 
