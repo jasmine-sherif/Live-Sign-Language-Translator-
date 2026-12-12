@@ -1,0 +1,19 @@
+# Data and models (never committed)
+data/*
+!data/.gitkeep
+models/*
+!models/.gitkeep
+
+# Credentials (never committed)
+.env
+kaggle.json
+access_token
+
+# Python / environments
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Jupyter
+.ipynb_checkpoints/
