@@ -114,10 +114,16 @@
   `asl-signs` competition rules allow sharing a model trained on its data.
 - **2026-12-12 — Training** (`notebooks/03_training.ipynb`, model in `src/sign_translator/model.py`
   so the live app rebuilds the same model): PyTorch (CPU). `SignLSTM`: 2 LSTM layers x 128,
-  dropout 0.3, last frame's output -> linear layer -> 250 classes. Adam, lr 1e-3, batch 256.
+  dropout 0.3, batch 256. Input per frame = the 84 features + their frame-to-frame motion
+  (computed inside the model, so `preprocess_clip` is unchanged); output averaged over all
+  frames -> linear layer -> 250 classes. AdamW (lr 1e-3, weight decay 0.01) with cosine
+  learning-rate decay over `MAX_EPOCHS`, label smoothing 0.1. Training-only augmentation in the
+  notebook: random rotation (about +-11 degrees), scale (+-10%) and shift (+-0.1) per clip;
+  never-detected (zero) points stay zero. (Added 2026-12-12 after the first run: ~43% val acc,
+  last-frame output, plain Adam, no augmentation.)
   No hyperparameter tuning for the first run (tuning is optional, after the result; see the README).
   Validation: `StratifiedGroupKFold`, 3 folds inside train, grouped by signer; all 3 folds are
-  trained, up to 30 epochs each, early stopping after 5 epochs without a better validation
+  trained, up to 60 epochs each (raised from 30 on 2026-12-12: folds 0 and 1 peaked at epoch 29 with val acc 0.428 and 0.443), early stopping after 5 epochs without a better validation
   accuracy. The final model is then retrained on 100% of train for the folds' average best
   epoch, evaluated once on the test signers, and saved with the label map to `models/final/`
   (`model.pt`, `sign_to_prediction_index_map.json`). Fold models aren't saved.

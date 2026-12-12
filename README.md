@@ -163,9 +163,20 @@ Run `notebooks/03_training.ipynb` top to bottom (roughly an hour at most on a la
 2. **Retrain one final model on 100% of train** for that average number of epochs.
 3. **Test it once** on the test signers, and save it to `models/final/`.
 
-The first run uses standard settings, with **no hyperparameter tuning**: 2 LSTM layers × 128,
-dropout 0.3, Adam with learning rate 0.001, batch 256, up to 30 epochs with early stopping.
-Train this baseline first; tune only if its accuracy isn't good enough.
+It uses standard settings, with **no hyperparameter tuning**: 2 LSTM layers × 128, dropout 0.3,
+batch 256, up to 60 epochs with early stopping (30 was too few: the first run, about 43% on
+validation, was still improving at epoch 29). On top of that, four standard improvements:
+
+- **Data augmentation** (training only): every clip is randomly rotated (about ±11°), resized
+  (±10%) and shifted a little, so the model learns the sign, not one person's exact position.
+- **Motion features** (in `model.py`): besides the points, the model sees how far each point
+  moved since the previous frame.
+- **Whole-clip output** (in `model.py`): the model averages over all 32 frames instead of
+  using only the last frame.
+- **Training tweaks:** AdamW (weight decay 0.01), learning rate 0.001 slowly lowered over the
+  epochs (cosine), and label smoothing 0.1.
+
+Train this first; tune only if its accuracy isn't good enough.
 
 ### Optional: hyperparameter tuning (after the first result)
 

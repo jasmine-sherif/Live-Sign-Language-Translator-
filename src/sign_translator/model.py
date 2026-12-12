@@ -16,14 +16,16 @@ class SignLSTM(nn.Module):
         super().__init__()
         self.settings = dict(n_classes=n_classes, hidden=hidden, layers=layers, dropout=dropout,
                              n_features=n_features)
-        self.lstm = nn.LSTM(n_features, hidden, num_layers=layers, batch_first=True,
+        # input per frame = the points (n_features) + how much each moved since the last frame
+        self.lstm = nn.LSTM(2 * n_features, hidden, num_layers=layers, batch_first=True,
                             dropout=dropout if layers > 1 else 0.0)
         self.drop = nn.Dropout(dropout)
         self.head = nn.Linear(hidden, n_classes)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        out, _ = self.lstm(x)              # (batch, frames, hidden)
-        return self.head(self.drop(out[:, -1]))   # use the last frame's output
+        motion = torch.diff(x, dim=1, prepend=x[:, :1])     # frame-to-frame movement (0 for frame 1)
+        out, _ = self.lstm(torch.cat([x, motion], dim=-1))   # (batch, frames, hidden)
+        return self.head(self.drop(out.mean(dim=1)))         # average over all frames
 
 
 def save_model(model: SignLSTM, path: Path) -> None:
