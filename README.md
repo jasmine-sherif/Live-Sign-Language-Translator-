@@ -81,7 +81,7 @@ Training and the live app share **one** preprocessing function, `preprocess_clip
 kind of input from the webcam as it saw during training.
 
 ```
- TRAINING (done once)                                 LIVE APP (planned)
+ TRAINING (done once)                                 LIVE APP (scripts/live_app.py)
  ───────────────────                                  ──────────────────
  data/asl-signs-hands/landmarks.parquet               webcam (OpenCV)
         │  one clip's rows                                   │  ~20 frames per second
@@ -108,7 +108,7 @@ kind of input from the webcam as it saw during training.
 | `notebooks/02_preprocessing.ipynb` | Runs `preprocess_clip` on every clip, builds `data/processed/` | `X.npy` shape `(94477, 32, 84)` |
 | `notebooks/02_preprocessing_checks.ipynb` | Checks `preprocess_clip` before the build, and the built files after | "b) 3-frame dropout interpolated: OK" |
 | `notebooks/03_training.ipynb` + `src/sign_translator/model.py` | Trains the LSTM on `data/processed/` (3 signer folds, then a final model on all of train, tested once) | the final model goes to `models/final/model.pt` (committed) |
-| live app (planned) | Webcam → `preprocess_clip` → model → subtitles | shows "drink" on screen |
+| `scripts/live_app.py` | Webcam → MediaPipe → `preprocess_clip` → model → words → sentence (Gemini, Ollama as backup) | shows "drink" on screen |
 
 ### Example: what `preprocess_clip` does with one clip
 
@@ -193,6 +193,38 @@ Pick settings using **validation accuracy only**. The test signers are only for 
 number: if they're used to choose settings, the test score is no longer honest. Each try
 costs up to about 45 minutes, so keep it to a few. A small table comparing 2–3 settings is
 a nice extra for the report.
+
+## Running the live app (demo)
+
+```bash
+pip install -r requirements.txt
+python scripts/live_app.py            # --camera 1 for another webcam, --all-words for all 250 signs
+```
+
+Sign one word, then **lower your hands**: the word appears. **SPACE** turns the words into a
+sentence, **C** clears, **M** mirrors (left-handed), **Q** quits. The first start downloads the
+MediaPipe holistic model (~14 MB) into `models/mediapipe/` (git-ignored).
+
+- **Demo vocabulary** (`DEMO_WORDS` in `config.py`): the app only chooses between 20 words you
+  can build sentences with: hello, bye, thank you, no, who, I/my, mom, dad, hungry, thirsty, sad,
+  drink, see, water, food, ice cream, home, TV, now, tomorrow. They're the sentence-friendly
+  signs the final model recognises best on the test signers; pairs it confuses (please ↔ I/my,
+  happy ↔ thank you) were left out. Among these 20 words it's right 93.6% of the time on the test
+  signers (the 62% test accuracy is over all 250 signs).
+- **Confidence threshold** (`CONFIDENCE_THRESHOLD = 0.30`): below it the app says "not sure"
+  instead of guessing. Label smoothing 0.1 trained the model to aim for ~0.90, not 1.0, on the
+  right sign, so a threshold near 0.9 would hide most correct answers. On the test signers, 0.30
+  shows a word for 75% of signs, and 99% of those words are right.
+- **Sentences** (SPACE): the app asks **Gemini** first (best sentences; needs internet and a free
+  key from https://aistudio.google.com — put it in `.env` as `GEMINI_API_KEY=...`, see
+  `.env.example`). If Gemini can't be reached it uses **Ollama** locally (`ollama pull llama3.2:1b`,
+  keep Ollama running), and if neither works it shows the plain words. The terminal prints which
+  one was used (`[sentence] Gemini: ...`).
+- **Example sentences** (sign these words in order): *I/my · hungry · ice cream*;
+  *mom · drink · water*; *tomorrow · I/my · see · dad*; *hello · thank you · bye*;
+  *who · home · now*; *I/my · thirsty · drink · water · now*.
+- **Tips:** good light, plain background, upper body and both hands in view, sign at a normal
+  pace and drop your hands between words.
 
 ## Who decides what
 

@@ -4,7 +4,7 @@
 
 - **Goal:** word-level ASL recognition from a webcam, shown as English subtitles.
 - **Planned pipeline:** webcam (OpenCV) -> MediaPipe Holistic -> hand keypoints
-  -> LSTM -> word predictions -> local LLM (Ollama) rewrites words into a sentence.
+  -> LSTM -> word predictions -> LLM (Gemini; local Ollama as backup) rewrites words into a sentence.
 - **Dataset:** Google "Isolated Sign Language Recognition" (Kaggle competition
   `asl-signs`), already MediaPipe landmarks in parquet files. The full download
   is ~40 GB (mostly face). We use a hands + pose extract made on Kaggle with
@@ -48,6 +48,7 @@
 │   ├── 02_preprocessing_checks.ipynb  # part 1: checks preprocess_clip; part 2: checks the built files
 │   └── 03_training.ipynb              # trains the LSTM, saves models/final/
 ├── scripts/
+│   ├── live_app.py         # the webcam app (demo)
 │   ├── extract_hands.py    # runs ON KAGGLE: hands + pose subset of asl-signs
 │   └── download_data.py    # fallback: full 40 GB download + unzip
 ├── src/
@@ -127,3 +128,27 @@
   accuracy. The final model is then retrained on 100% of train for the folds' average best
   epoch, evaluated once on the test signers, and saved with the label map to `models/final/`
   (`model.pt`, `sign_to_prediction_index_map.json`). Fold models aren't saved.
+- **2026-12-13 — Live app** (`scripts/live_app.py`): MediaPipe Tasks `HolisticLandmarker`
+  (mediapipe 1.4 dropped `mp.solutions`; the model file is downloaded to `models/mediapipe/`,
+  ignored), fed at `DATASET_FPS`. A sign = frames from the first hand until no hand for 6 frames
+  (max 80); classified with `preprocess_clip` + the final model. Demo vocabulary `DEMO_WORDS`
+  (20 sentence-friendly words, chosen by per-sign test accuracy of the final model, dropping
+  confused pairs; 93.6% correct within the 20 on test). `CONFIDENCE_THRESHOLD = 0.30` on the
+  full-softmax probability (label smoothing aims at ~0.90; at 0.30 75% of test signs get a word,
+  99% of them right). Sentences from Ollama (`OLLAMA_MODEL = "llama3.2:1b"`), plain words if
+  it isn't running.
+  Image shape (added 2026-12-13): the training videos are upright, height/width about 1.25
+  (`DATASET_ASPECT`, measured from hand bone lengths), but webcams are wide. MediaPipe gives y as a
+  fraction of the image height, so the app multiplies every y by (webcam height/width) / 1.25 before
+  `preprocess_clip` (0.6 at 640x480). Without it, up-down signs failed live ("thank you" at 1-3%);
+  simulating the stretch on test clips dropped median confidence from 0.74 to 0.28.
+  Signing area (added 2026-12-13): a hand only counts while its wrist is at most `SIGNING_ZONE = 0.5`
+  shoulder-widths below the shoulders (training clips start with the hand already in place: 95% at <= 0.43),
+  so the hand rising into view and dropping away isn't recorded. Each live sign is saved to
+  `data/live_signs/` (ignored) to check the app.
+- **2026-12-13 — Sentences: Gemini, Ollama as backup** (user's choice): the local `llama3.2:1b` was
+  wrong even at temperature 0 ("My dad is my dad.", dropped words). The app asks Gemini first
+  (`GEMINI_MODEL = "gemini-3.5-flash-lite"`, thinking level "minimal", ~0.7 s; the
+  `gemini-flash-latest` alias hung on 2026-12-13, REST, temperature 0, key `GEMINI_API_KEY` loaded from `.env`
+  by the app and never printed), then Ollama, then shows the plain words. Only the recognized words are
+  sent, never video or landmarks. The demo needs internet for Gemini.

@@ -9,3 +9,5 @@ seaborn
 tqdm
 torch
 scikit-learn
+mediapipe
+opencv-python

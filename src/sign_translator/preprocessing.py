@@ -46,7 +46,7 @@ def preprocess_clip(clip: pd.DataFrame, mirror: bool = False, n_frames: int = FR
     n_time = int(frame.max() - first + 1)
     pos = frame - first
     kind = clip["type"].astype(str).to_numpy()
-    idx = clip["landmark_index"].to_numpy(np.int64)
+    idx = np.asarray(clip["landmark_index"], dtype=np.int64)
     xy = clip[["x", "y"]].to_numpy(np.float64)
 
     hands = {}

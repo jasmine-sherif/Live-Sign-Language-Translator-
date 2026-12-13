@@ -1,0 +1,2 @@
+# Editor type checker (Pyrefly): our package lives in src/ (the code adds src/ to the path at run time).
+search-path = ["src"]
